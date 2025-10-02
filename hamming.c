@@ -3,29 +3,29 @@
 #include <stdbool.h>
 #include <math.h>
 #include <string.h>
+#include <errno.h>
 
 // Definitions
 #define block unsigned short    // 16 bits
-#define bit bool                // 8 bits (only last is used)
+typedef unsigned char bit_t;    // 8 bits (only last is used)
 
 // Function prototypes
 void decode(block input[], int len, FILE *ptr);          // Function used to decode Hamming code
 void encode(char *input, int len, FILE *ptr);            // Function used to encode plaintext
 void printBlock(block i);                                // Function used to pretty print a block
-bit getBit(block b, int i);                              // Function used to get a specific bit of a block
-bit getCharBit(char b, int i);                           // Function used to get a specific bit of a char
+bit_t getBit(block b, int i);                              // Function used to get a specific bit of a block
+bit_t getCharBit(char b, int i);                           // Function used to get a specific bit of a char
 block toggleBit(block b, int i);                         // Function used to toggle a specific bit of a block
-block modifyBit(block n, int p, bit b);                  // Function used to modify a bit to a specific value
-char modifyCharBit(char n, int p, bit b);                // Function used to modify a bit of a char to a specific value
+block modifyBit(block n, int p, bit_t b);                  // Function used to modify a bit to a specific value
+char modifyCharBit(char n, int p, bit_t b);                // Function used to modify a bit of a char to a specific value
 int multipleXor(int *indicies, int len);                 // Function used to XOR all the elements of a list together (used to locate error and determine values of parity bits)
-int inList(char **list, char *testString, int listLen);  // Function used to check if a test string is in a list 
+int inList(char **list, char *testString, int listLen);  // Function used to check if a test string is in a list
 
 void usage(char *path) {
     printf("\nUsage: %s [COMMANDS]\n\n\tencode \tEncodes plaintext to hamming code\n\t\t-i \"FILENAME\" \tReads plaintext from file FILENAME (default is \"in.txt\")\n\t\t-o \"TEXT\" \tTEXT is read as plaintext input (file input is default)\n\t\t-o \"FILENAME\" \tOutputs hamming code to file FILENAME (default is \"out.hm\")\n\n\tdecode \tDecodes hamming code and prints original plaintext\n\t\t-i \"FILENAME\" \tReads hamming code from file FILENAME (default is \"out.hm\")\n\t\t-o \"FILENAME\" \tOutputs hamming code to file FILENAME (default is \"out.txt\")\n\n", path);
 }
 
 int main (int argc, char **argv) {
-
     // Path of file //
     char *path = argv[0];
 
@@ -34,37 +34,47 @@ int main (int argc, char **argv) {
         usage(path);
         return 1;
     }
-    
+
     // Command //
     char *command = argv[1];
 
     // Check which command was given //
     if (strcmp(command, "decode") == 0) {
-        
+
         // Default input filename //
         char rfilename[32] = "out.hm";
 
         // Default output filename //
         char wfilename[32] = "out.txt";
 
-        // Check index of -i arguement //
+        // Check index of -i argument //
         int inputIndex = inList(argv, "-i", argc);
 
         // If the an arguement is -i (input file) //
         if (inputIndex) {
-
-            // Change read filename to given file //
-            strcpy(rfilename, argv[inputIndex+1]);
+            if (inputIndex+1<argc) {
+                // Change read filename to given file //
+                strncpy(rfilename, argv[inputIndex+1], sizeof(rfilename)-1);
+                rfilename[sizeof(rfilename)-1] = '\0';
+            } else {
+                fprintf(stderr, "Error: -i flag requires a filename\n");
+                return 1;
+            }
         }
 
-        // Check index of -o arguement //
+        // Check index of -o argument //
         int outputIndex = inList(argv, "-o", argc);
 
         // If the an arguement is -o (output file) //
         if (outputIndex) {
-
-            // Change read filename to given file //
-            strcpy(wfilename, argv[outputIndex+1]);
+            if (outputIndex+1<argc) {
+                // Change write filename to given file //
+                strncpy(wfilename, argv[outputIndex+1], sizeof(wfilename)-1);
+                wfilename[sizeof(wfilename)-1] = '\0';
+            } else {
+                fprintf(stderr, "Error: -o flag requires a filename\n");
+                return 1;
+            }
         }
 
         FILE *rptr;
@@ -72,13 +82,13 @@ int main (int argc, char **argv) {
 
         // Check if input file exists and open file //
         if (!(rptr = fopen(rfilename,"r"))) {
-            printf("File \"%s\" cannot be opened (does the file exist?). Aborting.\n", rfilename);
+            fprintf(stderr, "Error: Cannot open file '%s': %s\n", rfilename, strerror(errno));
             return 1;
         }
 
         // Check if output file exists and open file //
         if (!(wptr = fopen(wfilename,"wb"))) {
-            printf("File \"%s\" cannot be opened (does the file exist?). Aborting.\n", wfilename);
+            fprintf(stderr, "Error: Cannot open file '%s': %s\n", wfilename, strerror(errno));
             return 1;
         }
 
@@ -97,19 +107,21 @@ int main (int argc, char **argv) {
         block input[sz];
 
         // Read hamming code from file to variable //
-        fread(input, sizeof(block), sz/sizeof(block), rptr);    
+        fread(input, sizeof(block), sz/sizeof(block), rptr);
 
 
         decode(input, sz, wptr);
 
         printf("\nDecoded hamming code saved to file \"%s\"\n", wfilename);
+        fclose(rptr);
+        fclose(wptr);
     }
 
     if (strcmp(command, "encode") == 0) {
-        
+
         // Default output filename //
         char wfilename[32] = "out.hm";
-        
+
         // Input filename //
         char rfilename[32] = "in.txt";
 
@@ -121,7 +133,7 @@ int main (int argc, char **argv) {
         FILE *wptr;
 
         // initialise input variable //
-        unsigned char *input;
+        char *input;
 
         // initialise input size variable //
         int sz;
@@ -168,7 +180,7 @@ int main (int argc, char **argv) {
         if (textIndex) {
 
             fileInput = false;
-            
+
             // Variable used to store current char when looping //
             char currentChar = argv[textIndex+1][0];
 
@@ -208,17 +220,16 @@ int main (int argc, char **argv) {
 
             // Read hamming code from file to variable //
             fread(input, 1, sz, rptr);
+            fclose(rptr);
         }
 
         // Open write file //
         wptr = fopen(wfilename,"wb");
-
-
         encode(input, sz*8, wptr);
-
+        fclose(wptr);
         printf("\nEncoded hamming code saved to file \"%s\"\n", wfilename);
     }
-    
+
     return 0;
 }
 
@@ -234,7 +245,12 @@ void encode(char *input, int len, FILE *ptr) {
     int blocks = ceil((float) len / messageBits);
 
     // Array of encoded blocks //
-    block encoded[blocks+1];
+    //block encoded[blocks+1];
+    block *encoded = malloc((blocks+1) * sizeof(block));
+    if (!encoded) {
+        fprintf(stderr, "Memory allocation failed\n");
+        return;
+    }
 
     // Loop through each block //
     for (int i = 0; i < blocks+1; i++) {
@@ -243,13 +259,13 @@ void encode(char *input, int len, FILE *ptr) {
 
         // Final encoded block variable //
         block thisBlock = 0;
-        
+
         // Amount of "skipped" bits (used for parity) //
         int skipped = 0;
 
         // Count of how many bits are "on" //
         int onCount = 0;
-        
+
         // Array of "on" bits //
         int onList[bits];
 
@@ -262,16 +278,16 @@ void encode(char *input, int len, FILE *ptr) {
                 continue;
             }
 
-            bit thisBit;
-            
+            bit_t thisBit;
+
             if (i != blocks) {
 
                 // Current overall bit number //
                 int currentBit = i*messageBits + (j-skipped);
-                
+
                 // Current character //
                 int currentChar = currentBit/(sizeof(char)*8); // int division
-                
+
                 // Value of current bit //
                 thisBit = currentBit < len*sizeof(char)*8 ? getCharBit(input[currentChar], currentBit-currentChar*8) : 0;
             }
@@ -280,12 +296,12 @@ void encode(char *input, int len, FILE *ptr) {
                 thisBit = getBit(len/8, j-skipped+(sizeof(block)*8-messageBits));
             }
 
-	    // If bit is "on", add to onList and onCount //
+            // If bit is "on", add to onList and onCount //
             if (thisBit) {
                 onList[onCount] = j;
                 onCount++;
             }
-            
+
             // Populate final message block //
             thisBlock = modifyBit(thisBlock, j, thisBit);
         }
@@ -302,7 +318,7 @@ void encode(char *input, int len, FILE *ptr) {
             }
 
             // Add parity bit to final block //
-            thisBlock = modifyBit(thisBlock, (int) pow(2, skipped-k-1) , getBit(parityBits, sizeof(block)*8-skipped+k));
+            thisBlock = modifyBit(thisBlock, 1<<(skipped-k-1), getBit(parityBits, sizeof(block)*8-skipped+k));
         }
 
         // Add overall parity bit (total parity of onCount) //
@@ -315,9 +331,10 @@ void encode(char *input, int len, FILE *ptr) {
         // Add block to encoded blocks //
         encoded[i] = thisBlock;
     }
-    
+
     // Write encoded message to file //
     fwrite(encoded, sizeof(block), blocks+1, ptr);
+    free(encoded);
 }
 
 void decode(block input[], int len, FILE *ptr) {
@@ -334,16 +351,16 @@ void decode(block input[], int len, FILE *ptr) {
 
         // Count of how many bits are "on" //
         int onCount = 0;
-        
+
         // Array of "on" bits //
         int onList[bits];
 
         // Populate onCount and onList //
         for (int i = 1; i < bits; i++) {
-        getBit(input[b], i);
-        if (getBit(input[b], i)) {
-            onList[onCount] = i;
-            onCount++;
+            getBit(input[b], i);
+            if (getBit(input[b], i)) {
+                onList[onCount] = i;
+                onCount++;
             }
         }
 
@@ -351,28 +368,29 @@ void decode(block input[], int len, FILE *ptr) {
         int errorLoc = multipleXor(onList, onCount);
 
         if (errorLoc) {
-            
+
             // Check for multiple errors //
             if (!(onCount & 1 ^ getBit(input[b], 0))) { // last bit of onCount (total parity) XOR first bit of block (parity bit)
                 printf("\nMore than one error detected. Aborting.\n");
                 exit(1);
             }
-            
+
             // Flip error bit //
             else {
                 printf("\nDetected error at position %d, flipping bit.\n", errorLoc);
                 input[b] = toggleBit(input[b], (bits-1) - errorLoc);
-                
+
                 // Re-print block for comparison //
                 printBlock(input[b]);
             }
         }
-        
+
         putchar('\n');
     }
 
     // Initialise output string //
     char output[len];
+    memset(output, 0, len);
 
     // Amount of bits per block used to carry the message //
     int messageBits = bits - log2(bits) - 1;
@@ -406,12 +424,12 @@ void decode(block input[], int len, FILE *ptr) {
             }
 
             // Value of current bit //
-            bit thisBit = getBit(input[i], j);
+            bit_t thisBit = getBit(input[i], j);
 
             printf("%d", thisBit);
 
             if (i != len/sizeof(block)-1) {
-	        
+
                 // Populate final decoded character //
                 output[currentChar] = modifyCharBit(output[currentChar], currentBit-currentChar*sizeof(char)*8, thisBit);
             }
@@ -424,34 +442,34 @@ void decode(block input[], int len, FILE *ptr) {
     }
 
     printf("\nChars: %d\n", chars);
-    
+
     printf("Decoded hamming code: \"%.*s\"\n", chars, output);
 
-    fwrite(output, 1, chars, ptr);    
+    fwrite(output, 1, chars, ptr);
 }
 
 int multipleXor(int *indicies, int len) {
     int val = indicies[0];
     for (int i = 1; i < len; i++) {
-	    val = val ^ indicies[i];
+        val = val ^ indicies[i];
     }
     return val;
 }
 
-block modifyBit(block n, int p, bit b) {
+block modifyBit(block n, int p, bit_t b) {
     return ((n & ~(1 << (sizeof(block)*8-1-p))) | (b << (sizeof(block)*8-1-p)));
 }
 
-char modifyCharBit(char n, int p, bit b) {
+char modifyCharBit(char n, int p, bit_t b) {
     return ((n & ~(1 << (sizeof(char)*8-1-p))) | (b << (sizeof(char)*8-1-p)));
 }
 
-bit getBit(block b, int i) {
-    return (b << i) & (int) pow(2, (sizeof(block)*8-1));
+bit_t getBit(block b, int i) {
+    return (b >> (sizeof(block)*8-1-i)) & 1;
 }
 
-bit getCharBit(char b, int i) {
-    return (b << i) & (int) pow(2, (sizeof(char)*8-1));
+bit_t getCharBit(char b, int i) {
+    return (b >> (sizeof(char)*8-1-i)) & 1;
 }
 
 block toggleBit(block b, int i) {
@@ -487,3 +505,4 @@ void printBlock(block i) {
         }
     }
 }
+
